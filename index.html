@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WorldMonitor Pro - 全球新闻聚合</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        
+        .news-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            border-left: 3px solid transparent;
+        }
+        .news-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+        .category-tech { border-left-color: #3b82f6; }
+        .category-business { border-left-color: #10b981; }
+        .category-world { border-left-color: #f59e0b; }
+        .category-science { border-left-color: #8b5cf6; }
+        .category-sports { border-left-color: #ef4444; }
+        .category-entertainment { border-left-color: #ec4899; }
+        .category-health { border-left-color: #06b6d4; }
+        
+        .pulse-dot { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+        
+        .gradient-text {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+        .dark .glass-panel {
+            background: rgba(17, 24, 39, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        
+        .ticker-wrap { overflow: hidden; white-space: nowrap; }
+        .ticker {
+            display: inline-block;
+            animation: ticker 40s linear infinite;
+        }
+        @keyframes ticker {
+            0% { transform: translate3d(0, 0, 0); }
+            100% { transform: translate3d(-50%, 0, 0); }
+        }
+        
+        .fade-in { animation: fadeIn 0.5s ease-in; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .loading-skeleton {
+            background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+            background-size: 200% 100%;
+            animation: loading 1.5s infinite;
+        }
+        .dark .loading-skeleton {
+            background: linear-gradient(90deg, #374151 25%, #4b5563 50%, #374151 75%);
+            background-size: 200% 100%;
+        }
+        @keyframes loading {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+        
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        .source-badge {
+            transition: all 0.2s;
+        }
+        .source-badge:hover {
+            transform: scale(1.05);
+        }
+    </style>
+<base target="_blank">
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-300">
+    <!-- API 配置面板（默认隐藏，按 Ctrl+Shift+A 打开） -->
+    <div id="apiConfigPanel" class="fixed inset-0 bg-black/50 z-[60] hidden flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 max-w-md w-full shadow-2xl">
+            <h3 class="text-lg font-bold mb-4">API 配置</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium mb-1">NewsAPI Key</label>
+                    <input type="text" id="newsApiKey" placeholder="输入你的 NewsAPI Key" 
+                        class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600 text-sm">
+                    <p class="text-xs text-gray-500 mt-1">获取地址: newsapi.org</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" id="useMockData" class="rounded">
+                    <label class="text-sm">使用模拟数据（无需 API Key）</label>
+                </div>
+                <div class="flex gap-2 mt-6">
+                    <button onclick="closeApiConfig()" class="flex-1 px-4 py-2 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">取消</button>
+                    <button onclick="saveApiConfig()" class="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 顶部导航 -->
+    <nav class="sticky top-0 z-50 glass-panel border-b border-gray-200 dark:border-gray-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center space-x-4">
+                    <div class="flex items-center space-x-2 cursor-pointer" onclick="location.reload()">
+                        <div class="w-3 h-3 bg-green-500 rounded-full pulse-dot"></div>
+                        <span class="text-xl font-bold tracking-tight gradient-text">WorldMonitor Pro</span>
+                    </div>
+                    <div class="hidden md:flex items-center space-x-2 text-xs text-gray-500 dark:text-gray-400 mono">
+                        <span class="px-2 py-1 bg-gray-100 dark:bg-gray-800 rounded">RSS</span>
+                        <span>+</span>
+                        <span class="px-2 py-1 bg-gray-100 dark:bg-gray-800 rounded">NewsAPI</span>
+                    </div>
+                </div>
+                
+                <div class="flex items-center space-x-3">
+                    <button onclick="toggleApiConfig()" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-xs font-medium text-gray-600 dark:text-gray-400" title="配置 API">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    </button>
+                    <button onclick="toggleTheme()" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+                        <svg class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                        <svg class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
+                    </button>
+                    <button onclick="refreshAllNews()" class="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors group">
+                        <svg id="refreshIcon" class="w-5 h-5 text-gray-600 dark:text-gray-400 group-hover:rotate-180 transition-transform duration-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 滚动新闻条 -->
+        <div class="bg-gray-900 dark:bg-black text-white text-sm py-2 overflow-hidden border-t border-gray-800">
+            <div class="ticker-wrap">
+                <div class="ticker mono text-xs tracking-wider" id="ticker">
+                    正在加载实时新闻流...
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <!-- 统计卡片 -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div class="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
+                <div class="text-2xl font-bold text-blue-600 dark:text-blue-400" id="stat-total">0</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">已加载新闻</div>
+            </div>
+            <div class="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
+                <div class="text-2xl font-bold text-green-600 dark:text-green-400" id="stat-sources">0</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">活跃来源</div>
+            </div>
+            <div class="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
+                <div class="text-2xl font-bold text-purple-600 dark:text-purple-400" id="stat-breaking">0</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">今日热点</div>
+            </div>
+            <div class="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700 cursor-pointer" onclick="checkApiStatus()">
+                <div class="text-2xl font-bold text-orange-600 dark:text-orange-400 flex items-center gap-2">
+                    <span id="apiStatusDot" class="pulse-dot w-2 h-2 bg-orange-500 rounded-full"></span>
+                    <span id="apiStatusText">Live</span>
+                </div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">API 状态</div>
+            </div>
+        </div>
+
+        <div class="flex flex-col lg:flex-row gap-6">
+            <!-- 侧边栏 -->
+            <aside class="lg:w-64 space-y-6">
+                <!-- 搜索 -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
+                    <h3 class="text-sm font-semibold mb-3 text-gray-900 dark:text-gray-100">搜索</h3>
+                    <div class="relative">
+                        <input type="text" id="searchInput" placeholder="关键词..." 
+                            class="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:text-white transition-all"
+                            oninput="debounceFilter()">
+                        <svg class="w-4 h-4 absolute left-3 top-2.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                    </div>
+                </div>
+
+                <!-- 分类筛选 -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
+                    <h3 class="text-sm font-semibold mb-3 text-gray-900 dark:text-gray-100">分类</h3>
+                    <div class="space-y-1" id="categoryFilters">
+                        <button onclick="setCategory('all')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-medium" data-category="all">
+                            全部
+                        </button>
+                        <button onclick="setCategory('tech')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300" data-category="tech">
+                            <span class="w-2 h-2 rounded-full bg-blue-500 inline-block mr-2"></span>科技
+                        </button>
+                        <button onclick="setCategory('business')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300" data-category="business">
+                            <span class="w-2 h-2 rounded-full bg-green-500 inline-block mr-2"></span>商业
+                        </button>
+                        <button onclick="setCategory('world')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300" data-category="world">
+                            <span class="w-2 h-2 rounded-full bg-amber-500 inline-block mr-2"></span>国际
+                        </button>
+                        <button onclick="setCategory('science')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300" data-category="science">
+                            <span class="w-2 h-2 rounded-full bg-purple-500 inline-block mr-2"></span>科学
+                        </button>
+                        <button onclick="setCategory('sports')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300" data-category="sports">
+                            <span class="w-2 h-2 rounded-full bg-red-500 inline-block mr-2"></span>体育
+                        </button>
+                        <button onclick="setCategory('entertainment')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300" data-category="entertainment">
+                            <span class="w-2 h-2 rounded-full bg-pink-500 inline-block mr-2"></span>娱乐
+                        </button>
+                        <button onclick="setCategory('health')" class="w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300" data-category="health">
+                            <span class="w-2 h-2 rounded-full bg-cyan-500 inline-block mr-2"></span>健康
+                        </button>
+                    </div>
+                </div>
+
+                <!-- RSS 源管理 -->
+                <div class="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-100 dark:border-gray-700">
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">RSS 订阅源</h3>
+                        <button onclick="toggleAddRss()" class="text-xs text-blue-600 hover:text-blue-700 font-medium">+ 添加</button>
+                    </div>
+                    
+                    <!-- 添加 RSS 输入框 -->
+                    <div id="addRssForm" class="hidden mb-3 space-y-2">
+                        <input type="text" id="newRssUrl" placeholder="RSS URL..." 
+                            class="w-full px-3 py-2 text-xs border rounded dark:bg-gray-700 dark:border-gray-600">
+                        <div class="flex gap-2">
+                            <button onclick="addRssSource()" class="flex-1 px-3 py-1.5 bg-blue-600 text-white text-xs rounded hover:bg-blue-700">添加</button>
+                            <button onclick="toggleAddRss()" class="px-3 py-1.5 border text-xs rounded hover:bg-gray-50 dark:hover:bg-gray-700">取消</button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2 max-h-64 overflow-y-auto scrollbar-hide" id="rssList">
+                        <!-- 动态生成 -->
+                    </div>
+                </div>
+
+                <!-- NewsAPI 配置提示 -->
+                <div class="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-4 border border-blue-100 dark:border-blue-800">
+                    <h3 class="text-sm font-semibold text-blue-900 dark:text-blue-300 mb-2">NewsAPI</h3>
+                    <p class="text-xs text-blue-700 dark:text-blue-400 mb-3">每日 100 次免费调用</p>
+                    <button onclick="toggleApiConfig()" class="w-full px-3 py-2 bg-blue-600 text-white text-xs rounded-lg hover:bg-blue-700 transition-colors">
+                        配置 API Key
+                    </button>
+                </div>
+            </aside>
+
+            <!-- 主内容区 -->
+            <main class="flex-1">
+                <!-- 标签和排序 -->
+                <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+                    <div class="flex items-center gap-2 overflow-x-auto scrollbar-hide">
+                        <span class="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">来源:</span>
+                        <button onclick="setSourceFilter('all')" class="source-badge px-3 py-1 rounded-full text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium" data-source="all">全部</button>
+                        <button onclick="setSourceFilter('newsapi')" class="source-badge px-3 py-1 rounded-full text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400" data-source="newsapi">NewsAPI</button>
+                        <button onclick="setSourceFilter('rss')" class="source-badge px-3 py-1 rounded-full text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400" data-source="rss">RSS 聚合</button>
+                    </div>
+                    
+                    <div class="flex items-center space-x-2 text-sm text-gray-600 dark:text-gray-400">
+                        <select id="sortSelect" onchange="sortNews()" class="bg-transparent border-none focus:ring-0 cursor-pointer font-medium text-gray-900 dark:text-gray-100 text-sm">
+                            <option value="newest">最新发布</option>
+                            <option value="trending">热度趋势</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 加载状态 -->
+                <div id="loadingState" class="hidden space-y-4">
+                    ${[1,2,3].map(() => `
+                        <div class="bg-white dark:bg-gray-800 rounded-xl p-5 shadow-sm border border-gray-100 dark:border-gray-700">
+                            <div class="flex gap-4">
+                                <div class="flex-1 space-y-3">
+                                    <div class="h-4 bg-gray-200 dark:bg-gray-700 rounded w-1/4 loading-skeleton"></div>
+                                    <div class="h-6 bg-gray-200 dark:bg-gray-700 rounded w-3/4 loading-skeleton"></div>
+                                    <div class="h-4 bg-gray-200 dark:bg-gray-700 rounded w-full loading-skeleton"></div>
+                                </div>
+                                <div class="w-32 h-24 bg-gray-200 dark:bg-gray-700 rounded loading-skeleton"></div>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+
+                <!-- 新闻列表 -->
+                <div id="newsContainer" class="space-y-4">
+                    <div class="text-center py-12 text-gray-500 dark:text-gray-400">
+                        正在初始化新闻源...
+                    </div>
+                </div>
+
+                <!-- 加载更多 -->
+                <div class="mt-8 text-center" id="loadMoreContainer">
+                    <button onclick="loadMore()" class="px-6 py-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full text-sm font-medium text-gray-600 dark:text-gray-300 hover:shadow-lg transition-all hover:-translate-y-0.5">
+                        加载更多
+                    </button>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <!-- Toast 通知 -->
+    <div id="toast" class="fixed bottom-4 right-4 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <div class="bg-gray-900 dark:bg-white text-white dark:text-gray-900 px-6 py-3 rounded-lg shadow-2xl flex items-center space-x-3">
+            <div class="w-2 h-2 bg-green-400 rounded-full pulse-dot"></div>
+            <span class="text-sm font-medium" id="toastMessage">通知</span>
+        </div>
+    </div>
+
+    <script>
+        // 配置管理
+        const CONFIG = {
+            NEWS_API_KEY: localStorage.getItem('newsApiKey') || '',
+            USE_MOCK: localStorage.getItem('useMock') === 'true' || false,
+            RSS_SOURCES: JSON.parse(localStorage.getItem('rssSources')) || [
+                { name: 'BBC News', url: 'http://feeds.bbci.co.uk/news/rss.xml', enabled: true },
+                { name: 'Reuters', url: 'http://feeds.reuters.com/reuters/topNews', enabled: true },
+                { name: 'TechCrunch', url: 'https://techcrunch.com/feed/', enabled: true },
+                { name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', enabled: true },
+                { name: 'Nature News', url: 'https://www.nature.com/nature.rss', enabled: true },
+                { name: 'NYT World', url: 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml', enabled: false },
+                { name: 'CNN Top', url: 'http://rss.cnn.com/rss/edition.rss', enabled: false }
+            ]
+        };
+
+        // 状态管理
+        let allNews = [];
+        let currentCategory = 'all';
+        let currentSourceFilter = 'all';
+        let currentSearch = '';
+        let displayedCount = 0;
+        const ITEMS_PER_PAGE = 15;
+        let isLoading = false;
+
+        // 分类映射（NewsAPI 分类 -> 本地分类）
+        const categoryMap = {
+            'technology': 'tech',
+            'business': 'business',
+            'world': 'world',
+            'science': 'science',
+            'sports': 'sports',
+            'entertainment': 'entertainment',
+            'health': 'health',
+            'general': 'world',
+            'politics': 'world'
+        };
+
+        const categories = {
+            all: { label: '全部', color: 'blue' },
+            tech: { label: '科技', color: 'blue' },
+            business: { label: '商业', color: 'green' },
+            world: { label: '国际', color: 'amber' },
+            science: { label: '科学', color: 'purple' },
+            sports: { label: '体育', color: 'red' },
+            entertainment: { label: '娱乐', color: 'pink' },
+            health: { label: '健康', color: 'cyan' }
+        };
+
+        // 初始化
+        async function init() {
+            renderRssList();
+            
+            if (CONFIG.USE_MOCK || !CONFIG.NEWS_API_KEY) {
+                showToast('当前使用模拟数据，点击右上角设置配置真实 API');
+                loadMockData();
+            } else {
+                await loadAllNews();
+            }
+
+            // 键盘快捷键
+            document.addEventListener('keydown', (e) => {
+                if (e.ctrlKey && e.shiftKey && e.key === 'A') {
+                    e.preventDefault();
+                    toggleApiConfig();
+                }
+                if (e.key === 'r' && e.ctrlKey) {
+                    e.preventDefault();
+                    refreshAllNews();
+                }
+            });
+
+            // 自动刷新（每 5 分钟）
+            setInterval(() => {
+                if (!CONFIG.USE_MOCK) refreshAllNews();
+            }, 300000);
+        }
+
+        // 加载所有新闻（NewsAPI + RSS）
+        async function loadAllNews() {
+            if (isLoading) return;
+            isLoading = true;
+            showLoading(true);
+            
+            allNews = [];
+            const promises = [];
+
+            // 1. 加载 NewsAPI（如果配置了 Key）
+            if (CONFIG.NEWS_API_KEY && !CONFIG.USE_MOCK) {
+                promises.push(loadNewsApi());
+            }
+
+            // 2. 加载 RSS 源
+            const enabledRss = CONFIG.RSS_SOURCES.filter(s => s.enabled);
+            enabledRss.forEach(source => {
+                promises.push(loadRssFeed(source));
+            });
+
+            await Promise.all(promises);
+            
+            // 排序：最新优先
+            allNews.sort((a, b) => new Date(b.publishTime) - new Date(a.publishTime));
+            
+            displayedCount = 0;
+            renderNews();
+            updateStats();
+            updateTicker();
+            showLoading(false);
+            isLoading = false;
+            
+            showToast(`已加载 ${allNews.length} 条新闻`);
+        }
+
+        // 加载 NewsAPI
+        async function loadNewsApi() {
+            try {
+                // 注意：NewsAPI 免费版仅支持开发环境（localhost），生产环境需要后端代理
+                // 这里使用 top-headlines 端点
+                const response = await fetch(
+                    `https://newsapi.org/v2/top-headlines?language=en&pageSize=50&apiKey=${CONFIG.NEWS_API_KEY}`
+                );
+                
+                if (!response.ok) throw new Error('NewsAPI 请求失败');
+                
+                const data = await response.json();
+                
+                if (data.status === 'ok') {
+                    const articles = data.articles.map(item => ({
+                        id: 'newsapi_' + Math.random().toString(36).substr(2, 9),
+                        title: item.title,
+                        summary: item.description || '暂无摘要',
+                        url: item.url,
+                        image: item.urlToImage || `https://picsum.photos/seed/${Math.random()}/400/250`,
+                        source: { 
+                            name: item.source.name, 
+                            type: 'newsapi',
+                            icon: item.source.name.charAt(0),
+                            color: 'bg-blue-600'
+                        },
+                        category: mapCategory(item.category) || detectCategory(item.title),
+                        publishTime: new Date(item.publishedAt),
+                        author: item.author,
+                        views: Math.floor(Math.random() * 50000) + 1000,
+                        isBreaking: Math.random() > 0.9
+                    }));
+                    
+                    allNews.push(...articles);
+                }
+            } catch (error) {
+                console.error('NewsAPI Error:', error);
+                showToast('NewsAPI 加载失败，请检查 Key 或网络');
+            }
+        }
+
+        // 加载 RSS（使用 rss2json 服务）
+        async function loadRssFeed(source) {
+            try {
+                // 使用 rss2json.com 免费服务（每小时 100 次限制）
+                const response = await fetch(
+                    `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(source.url)}&count=20`
+                );
+                
+                if (!response.ok) throw new Error('RSS 加载失败');
+                
+                const data = await response.json();
+                
+                if (data.status === 'ok') {
+                    const items = data.items.map(item => ({
+                        id: 'rss_' + Math.random().toString(36).substr(2, 9),
+                        title: item.title,
+                        summary: stripHtml(item.description).substring(0, 200) + '...',
+                        url: item.link,
+                        image: extractImage(item) || `https://picsum.photos/seed/${Math.random()}/400/250`,
+                        source: {
+                            name: source.name,
+                            type: 'rss',
+                            icon: source.name.charAt(0),
+                            color: 'bg-green-600'
+                        },
+                        category: detectCategory(item.title + ' ' + item.categories?.join(' ')),
+                        publishTime: new Date(item.pubDate),
+                        author: item.author,
+                        views: Math.floor(Math.random() * 10000) + 500,
+                        isBreaking: false
+                    }));
+                    
+                    allNews.push(...items);
+                }
+            } catch (error) {
+                console.error(`RSS Error (${source.name}):`, error);
+            }
+        }
+
+        // 辅助函数：从 RSS content 提取图片
+        function extractImage(item) {
+            // 尝试从 enclosure 或 content 中提取
+            if (item.enclosure && item.enclosure.link) return item.enclosure.link;
+            
+            const imgMatch = item.description?.match(/<img[^>]+src="([^">]+)"/);
+            if (imgMatch) return imgMatch[1];
+            
+            return null;
+        }
+
+        // 辅助函数：去除 HTML 标签
+        function stripHtml(html) {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = html;
+            return tmp.textContent || tmp.innerText || '';
+        }
+
+        // 分类检测（基于关键词）
+        function detectCategory(text) {
+            const textLower = text.toLowerCase();
+            const keywords = {
+                tech: ['tech', 'ai', 'apple', 'google', 'microsoft', 'tesla', 'iphone', 'android', 'software', 'app', 'digital', 'cyber', 'data', 'cloud', 'bitcoin', 'crypto', 'blockchain'],
+                business: ['stock', 'market', 'economy', 'finance', 'bank', 'trade', 'investment', 'revenue', 'profit', 'wall street', 'fed', 'ecb', 'yuan', 'dollar', 'euro'],
+                science: ['nasa', 'space', 'mars', 'quantum', 'gene', 'crispr', 'climate', 'physics', 'chemistry', 'biology', 'research', 'study', 'scientists', 'discovery'],
+                sports: ['football', 'soccer', 'nba', 'basketball', 'tennis', 'olympic', 'fifa', 'world cup', 'champion', 'league', 'match', 'game', 'player', 'team'],
+                entertainment: ['movie', 'film', 'music', 'celebrity', 'hollywood', 'netflix', 'album', 'concert', 'actor', 'director', 'show', 'series'],
+                health: ['covid', 'vaccine', 'health', 'medical', 'hospital', 'doctor', 'disease', 'treatment', 'drug', 'fda', 'who']
+            };
+            
+            for (const [cat, words] of Object.entries(keywords)) {
+                if (words.some(w => textLower.includes(w))) return cat;
+            }
+            return 'world';
+        }
+
+        function mapCategory(cat) {
+            return categoryMap[cat] || 'world';
+        }
+
+        // 模拟数据（备用）
+        function loadMockData() {
+            const mockNews = [
+                {
+                    id: 'mock_1',
+                    title: 'OpenAI 发布 GPT-4 Turbo 升级版，支持 128K 上下文',
+                    summary: 'OpenAI 在最新发布会上宣布了 GPT-4 Turbo 的重大更新，新版本在处理长文本和代码生成方面有显著提升，同时降低了 API 调用成本。',
+                    url: '#',
+                    image: 'https://picsum.photos/seed/openai/400/250',
+                    source: { name: 'TechCrunch', type: 'mock', icon: 'T', color: 'bg-green-500' },
+                    category: 'tech',
+                    publishTime: new Date(Date.now() - 3600000),
+                    views: 45200,
+                    isBreaking: true
+                },
+                {
+                    id: 'mock_2',
+                    title: '美联储暗示 2024 年将降息三次，市场反应积极',
+                    summary: '美联储主席鲍威尔在最新讲话中表示，通胀数据令人鼓舞，预计明年将有三次降息机会，此消息推动美股三大指数集体收涨。',
+                    url: '#',
+                    image: 'https://picsum.photos/seed/fed/400/250',
+                    source: { name: 'Reuters', type: 'mock', icon: 'R', color: 'bg-orange-500' },
+                    category: 'business',
+                    publishTime: new Date(Date.now() - 7200000),
+                    views: 38900,
+                    isBreaking: false
+                },
+                {
+                    id: 'mock_3',
+                    title: '韦伯望远镜发现最古老星系，距今 135 亿年',
+                    summary: 'NASA 公布韦伯太空望远镜最新观测成果，发现了迄今为止最遥远的星系，为研究宇宙早期形成提供了宝贵数据。',
+                    url: '#',
+                    image: 'https://picsum.photos/seed/nasa/400/250',
+                    source: { name: 'BBC News', type: 'mock', icon: 'B', color: 'bg-red-500' },
+                    category: 'science',
+                    publishTime: new Date(Date.now() - 10800000),
+                    views: 21500,
+                    isBreaking: false
+                }
+            ];
+            
+            // 生成更多模拟数据
+            for (let i = 0; i < 20; i++) {
+                mockNews.push({
+                    id: 'mock_' + i,
+                    title: `模拟新闻标题 ${i + 1}: ${['科技突破', '市场动态', '国际局势', '体育赛果', '娱乐八卦'][i % 5]}最新进展`,
+                    summary: '这是一条模拟新闻摘要，用于演示在没有真实 API 连接时的界面效果。实际使用时将通过 NewsAPI 和 RSS 获取真实数据。',
+                    url: '#',
+                    image: `https://picsum.photos/seed/${i}/400/250`,
+                    source: { 
+                        name: ['TechCrunch', 'Reuters', 'BBC', 'CNN', 'The Verge'][i % 5], 
+                        type: 'mock',
+                        icon: ['T', 'R', 'B', 'C', 'V'][i % 5],
+                        color: ['bg-green-500', 'bg-orange-500', 'bg-red-500', 'bg-red-600', 'bg-purple-500'][i % 5]
+                    },
+                    category: ['tech', 'business', 'world', 'sports', 'entertainment'][i % 5],
+                    publishTime: new Date(Date.now() - i * 3600000),
+                    views: Math.floor(Math.random() * 50000),
+                    isBreaking: i < 3
+                });
+            }
+            
+            allNews = mockNews;
+            displayedCount = 0;
+            renderNews();
+            updateStats();
+            updateTicker();
+            showLoading(false);
+        }
+
+        // 渲染函数
+        function renderNews() {
+            const container = document.getElementById('newsContainer');
+            const filtered = getFilteredNews();
+            const displayNews = filtered.slice(0, displayedCount + ITEMS_PER_PAGE);
+            displayedCount = displayNews.length;
+            
+            if (displayNews.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-12">
+                        <div class="text-gray-400 dark:text-gray-600 mb-2">
+                            <svg class="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+                        </div>
+                        <p class="text-gray-500 dark:text-gray-400">暂无符合条件的新闻</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            container.innerHTML = displayNews.map((item, index) => `
+                <article class="news-card bg-white dark:bg-gray-800 rounded-xl p-5 shadow-sm border border-gray-100 dark:border-gray-700 category-${item.category} fade-in cursor-pointer" 
+                         style="animation-delay: ${index * 0.05}s"
+                         onclick="window.open('${item.url}', '_blank')">
+                    <div class="flex gap-4">
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-2 mb-2 flex-wrap">
+                                ${item.isBreaking ? '<span class="px-2 py-0.5 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 text-xs font-bold rounded animate-pulse">突发</span>' : ''}
+                                <span class="text-xs font-medium text-${categories[item.category].color}-600 dark:text-${categories[item.category].color}-400 uppercase tracking-wider">
+                                    ${categories[item.category].label}
+                                </span>
+                                <span class="text-gray-300 dark:text-gray-600">•</span>
+                                <div class="flex items-center gap-1">
+                                    <div class="w-5 h-5 rounded ${item.source.color} flex items-center justify-center text-white text-xs font-bold">
+                                        ${item.source.icon}
+                                    </div>
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">${item.source.name}</span>
+                                    ${item.source.type === 'rss' ? '<span class="text-[10px] px-1.5 py-0.5 bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded">RSS</span>' : ''}
+                                    ${item.source.type === 'newsapi' ? '<span class="text-[10px] px-1.5 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded">API</span>' : ''}
+                                </div>
+                                <span class="text-gray-300 dark:text-gray-600">•</span>
+                                <span class="text-xs text-gray-400 dark:text-gray-500 mono">${formatTime(item.publishTime)}</span>
+                            </div>
+                            
+                            <h2 class="text-lg font-bold text-gray-900 dark:text-gray-100 mb-2 leading-tight hover:text-blue-600 dark:hover:text-blue-400 transition-colors line-clamp-2">
+                                ${item.title}
+                            </h2>
+                            
+                            <p class="text-sm text-gray-600 dark:text-gray-400 mb-3 line-clamp-2">
+                                ${item.summary}
+                            </p>
+                            
+                            <div class="flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400">
+                                <span class="flex items-center gap-1">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                                    ${formatNumber(item.views)}
+                                </span>
+                                ${item.author ? `<span class="truncate max-w-[150px]">By ${item.author}</span>` : ''}
+                                <span class="ml-auto text-blue-600 dark:text-blue-400 font-medium">阅读全文 →</span>
+                            </div>
+                        </div>
+                        
+                        <div class="hidden sm:block w-32 h-24 flex-shrink-0">
+                            <img src="${item.image}" alt="" class="w-full h-full object-cover rounded-lg bg-gray-100 dark:bg-gray-700" 
+                                 onerror="this.src='https://picsum.photos/seed/fallback/400/250'">
+                        </div>
+                    </div>
+                </article>
+            `).join('');
+            
+            document.getElementById('loadMoreContainer').style.display = 
+                displayedCount >= filtered.length ? 'none' : 'block';
+        }
+
+        function renderRssList() {
+            const container = document.getElementById('rssList');
+            container.innerHTML = CONFIG.RSS_SOURCES.map((source, index) => `
+                <div class="flex items-center justify-between p-2 hover:bg-gray-50 dark:hover:bg-gray-700 rounded transition-colors">
+                    <div class="flex items-center gap-2 flex-1 min-w-0">
+                        <input type="checkbox" ${source.enabled ? 'checked' : ''} 
+                            onchange="toggleRssSource(${index})"
+                            class="rounded text-blue-600 focus:ring-blue-500">
+                        <span class="text-sm text-gray-700 dark:text-gray-300 truncate">${source.name}</span>
+                    </div>
+                    <button onclick="removeRssSource(${index})" class="text-gray-400 hover:text-red-500 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        // RSS 管理功能
+        function toggleAddRss() {
+            const form = document.getElementById('addRssForm');
+            form.classList.toggle('hidden');
+        }
+
+        async function addRssSource() {
+            const url = document.getElementById('newRssUrl').value.trim();
+            if (!url) return;
+            
+            // 验证 RSS 有效性
+            try {
+                const response = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(url)}&count=1`);
+                const data = await response.json();
+                
+                if (data.status === 'ok') {
+                    const name = data.feed.title || '自定义源';
+                    CONFIG.RSS_SOURCES.push({ name, url, enabled: true });
+                    saveConfig();
+                    renderRssList();
+                    toggleAddRss();
+                    document.getElementById('newRssUrl').value = '';
+                    showToast(`已添加 RSS 源: ${name}`);
+                    refreshAllNews();
+                } else {
+                    alert('无效的 RSS 链接，请检查后重试');
+                }
+            } catch (error) {
+                alert('验证 RSS 源失败，请检查链接格式');
+            }
+        }
+
+        function removeRssSource(index) {
+            CONFIG.RSS_SOURCES.splice(index, 1);
+            saveConfig();
+            renderRssList();
+            refreshAllNews();
+        }
+
+        function toggleRssSource(index) {
+            CONFIG.RSS_SOURCES[index].enabled = !CONFIG.RSS_SOURCES[index].enabled;
+            saveConfig();
+            refreshAllNews();
+        }
+
+        // API 配置管理
+        function toggleApiConfig() {
+            const panel = document.getElementById('apiConfigPanel');
+            panel.classList.toggle('hidden');
+            if (!panel.classList.contains('hidden')) {
+                document.getElementById('newsApiKey').value = CONFIG.NEWS_API_KEY;
+                document.getElementById('useMockData').checked = CONFIG.USE_MOCK;
+            }
+        }
+
+        function closeApiConfig() {
+            document.getElementById('apiConfigPanel').classList.add('hidden');
+        }
+
+        function saveApiConfig() {
+            const key = document.getElementById('newsApiKey').value.trim();
+            const useMock = document.getElementById('useMockData').checked;
+            
+            CONFIG.NEWS_API_KEY = key;
+            CONFIG.USE_MOCK = useMock;
+            
+            localStorage.setItem('newsApiKey', key);
+            localStorage.setItem('useMock', useMock);
+            
+            closeApiConfig();
+            
+            if (!useMock && key) {
+                showToast('API 配置已保存，正在加载真实数据...');
+                refreshAllNews();
+            } else if (useMock) {
+                showToast('已切换到模拟数据模式');
+                loadMockData();
+            }
+        }
+
+        // 筛选和排序
+        function getFilteredNews() {
+            return allNews.filter(item => {
+                const matchCategory = currentCategory === 'all' || item.category === currentCategory;
+                const matchSource = currentSourceFilter === 'all' || item.source.type === currentSourceFilter;
+                const matchSearch = !currentSearch || 
+                    item.title.toLowerCase().includes(currentSearch.toLowerCase()) ||
+                    item.summary.toLowerCase().includes(currentSearch.toLowerCase());
+                return matchCategory && matchSource && matchSearch;
+            });
+        }
+
+        function setCategory(cat) {
+            currentCategory = cat;
+            displayedCount = 0;
+            
+            document.querySelectorAll('#categoryFilters button').forEach(btn => {
+                const isActive = btn.dataset.category === cat;
+                btn.className = isActive ? 
+                    'w-full text-left px-3 py-2 rounded-lg text-sm transition-colors bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-medium' :
+                    'w-full text-left px-3 py-2 rounded-lg text-sm transition-colors hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300';
+            });
+            
+            renderNews();
+        }
+
+        function setSourceFilter(source) {
+            currentSourceFilter = source;
+            displayedCount = 0;
+            
+            document.querySelectorAll('.source-badge').forEach(btn => {
+                const isActive = btn.dataset.source === source;
+                btn.className = isActive ? 
+                    'source-badge px-3 py-1 rounded-full text-xs bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium' :
+                    'source-badge px-3 py-1 rounded-full text-xs border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400';
+            });
+            
+            renderNews();
+        }
+
+        let debounceTimer;
+        function debounceFilter() {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                currentSearch = document.getElementById('searchInput').value;
+                displayedCount = 0;
+                renderNews();
+            }, 300);
+        }
+
+        function sortNews() {
+            const sortType = document.getElementById('sortSelect').value;
+            
+            if (sortType === 'newest') {
+                allNews.sort((a, b) => new Date(b.publishTime) - new Date(a.publishTime));
+            } else if (sortType === 'trending') {
+                allNews.sort((a, b) => b.views - a.views);
+            }
+            
+            displayedCount = 0;
+            renderNews();
+        }
+
+        function loadMore() {
+            renderNews();
+        }
+
+        // 更新 UI
+        function updateStats() {
+            document.getElementById('stat-total').textContent = allNews.length;
+            document.getElementById('stat-sources').textContent = new Set(allNews.map(n => n.source.name)).size;
+            document.getElementById('stat-breaking').textContent = allNews.filter(n => {
+                const hoursAgo = (Date.now() - new Date(n.publishTime)) / 3600000;
+                return hoursAgo < 24 && n.views > 30000;
+            }).length;
+        }
+
+        function updateTicker() {
+            const ticker = document.getElementById('ticker');
+            const hotNews = allNews
+                .filter(n => n.views > 25000 || n.isBreaking)
+                .slice(0, 6);
+            
+            if (hotNews.length === 0) {
+                ticker.innerHTML = '正在加载实时新闻流...    +++    正在加载实时新闻流...';
+                return;
+            }
+            
+            const text = hotNews.map(n => 
+                `🔥 ${n.title.substring(0, 40)}${n.title.length > 40 ? '...' : ''} | ${n.source.name} | ${categories[n.category].label}`
+            ).join('    +++    ');
+            
+            ticker.innerHTML = text + '    +++    ' + text;
+        }
+
+        function showLoading(show) {
+            document.getElementById('loadingState').classList.toggle('hidden', !show);
+            document.getElementById('newsContainer').classList.toggle('hidden', show);
+        }
+
+        function refreshAllNews() {
+            const icon = document.getElementById('refreshIcon');
+            icon.classList.add('animate-spin');
+            loadAllNews().then(() => {
+                icon.classList.remove('animate-spin');
+            });
+        }
+
+        function checkApiStatus() {
+            const status = !CONFIG.USE_MOCK && CONFIG.NEWS_API_KEY ? '正常' : '模拟模式';
+            const color = !CONFIG.USE_MOCK && CONFIG.NEWS_API_KEY ? 'bg-green-500' : 'bg-orange-500';
+            
+            document.getElementById('apiStatusText').textContent = status;
+            document.getElementById('apiStatusDot').className = `pulse-dot w-2 h-2 rounded-full ${color}`;
+            
+            showToast(`当前状态: ${status}`);
+        }
+
+        // 工具函数
+        function formatTime(date) {
+            if (!date) return '未知时间';
+            const now = new Date();
+            const d = new Date(date);
+            const diff = now - d;
+            const minutes = Math.floor(diff / 60000);
+            const hours = Math.floor(diff / 3600000);
+            const days = Math.floor(diff / 86400000);
+            
+            if (minutes < 1) return '刚刚';
+            if (minutes < 60) return `${minutes}分钟前`;
+            if (hours < 24) return `${hours}小时前`;
+            if (days < 7) return `${days}天前`;
+            return d.toLocaleDateString('zh-CN');
+        }
+
+        function formatNumber(num) {
+            if (num >= 10000) return (num / 10000).toFixed(1) + '万';
+            return num.toLocaleString();
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMessage').textContent = message;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        function toggleTheme() {
+            document.documentElement.classList.toggle('dark');
+        }
+
+        function saveConfig() {
+            localStorage.setItem('rssSources', JSON.stringify(CONFIG.RSS_SOURCES));
+        }
+
+        // 启动
+        init();
+    </script>
+</body>
+</html>
